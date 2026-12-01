@@ -1,0 +1,9 @@
+{
+    "version": 4,
+    "vendor": {
+        "conan": {}
+    },
+    "include": [
+        "build/clang-18-x86_64-gnu23-debug/generators/CMakePresets.json"
+    ]
+}

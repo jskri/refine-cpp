@@ -1,0 +1,15 @@
+[settings]
+os=Linux
+arch=x86_64
+compiler=clang
+compiler.cppstd=gnu23
+compiler.libcxx=libc++
+compiler.version=18
+build_type=Debug
+
+[conf]
+tools.build:compiler_executables={"c": "/usr/bin/clang-18", "cpp": "/usr/bin/clang++-18"}
+tools.build:cflags+=["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+tools.build:cxxflags+=["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+tools.build:exelinkflags+=["-fsanitize=address,undefined"]
+tools.build:sharedlinkflags+=["-fsanitize=address,undefined"]

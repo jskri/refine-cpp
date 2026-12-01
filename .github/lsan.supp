@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for the sanitized (Debug) tests in CI: allocations
+# kept by the OpenCL ICD loader and the pocl driver (and its LLVM) until exit.
+leak:libOpenCL
+leak:libpocl
+leak:libLLVM

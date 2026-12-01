@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+# refine::gpu (built when OpenCL was found) links OpenCL::OpenCL: a static
+# refine_gpu needs it at the consumer's link time.
+if(@REFINE_HAS_GPU@)
+  include(CMakeFindDependencyMacro)
+  find_dependency(OpenCL)
+endif()
+
+include(${CMAKE_CURRENT_LIST_DIR}/refineTargets.cmake)
+check_required_components(refine)

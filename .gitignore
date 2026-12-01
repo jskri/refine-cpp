@@ -1,0 +1,21 @@
+# Build outputs
+build/
+_build/
+Testing/
+__pycache__/
+test_package/build/
+
+# Editors
+*.swp
+.clang-tidy.bak*
+
+# TLA+ / Rocq tooling
+*.toolbox/
+.tlacache/
+.lia.cache
+*.log
+tlc.out*
+models/sllist/states/
+
+# Large data files (regenerate with: sort_lab --gen <count> <max> <seed> <path>)
+.venv/

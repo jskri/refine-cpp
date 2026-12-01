@@ -1,0 +1,20 @@
+-R ./_build/default Sorts
+Common.v
+Insertion.v
+InsertionExamples.v
+InsertionProofs.v
+Merge.v
+MergeExamples.v
+MergeProofs.v
+Notations.v
+Proofs.v
+Selection.v
+SelectionExamples.v
+SelectionProofs.v
+Seq.v
+Shell.v
+ShellExamples.v
+ShellProofs.v
+SortCorrect.v
+TotalPreorder.v
+TotalPreorderNat.v

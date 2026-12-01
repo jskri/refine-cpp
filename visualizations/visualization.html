@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sort Trace</title>
+<style>
+  :root {
+    --grey: #9e9e9e;
+    --black: #000;
+    --red: #d32f2f;
+    --bg: #fff;
+    --fg: #222;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px/1.4 system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #ddd;
+  }
+  #op { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* fixed widths keep the header from re-wrapping (and resizing the chart) on each step */
+  #desc { display: inline-block; }
+  #delay { display: inline-block; min-width: 17ch; font-variant-numeric: tabular-nums; }
+  #step, #stride { width: 5em; font: inherit; }
+  #error { color: var(--red); }
+  button { font: inherit; padding: 4px 12px; }
+  #chart {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+  }
+  .row {
+    flex: 2;
+    min-height: 0;
+    display: flex;
+    gap: 8px;
+  }
+  /* the buffer (indices n..n+m-1) is a second row of bars, below the array */
+  #bufRow { flex: 1; border-top: 1px dashed #ccc; padding-top: 8px; }
+  #bufRow[hidden] { display: none; }
+  /* the slot (index -1) stays outside the scrolled area, so it is always visible */
+  #slotCol, #bufSpacer {
+    flex: none;
+    width: 48px;
+    padding-right: 8px;
+    border-right: 1px dashed #ccc;
+  }
+  #slotCol[hidden], #bufSpacer[hidden] { display: none; }
+  #bufSpacer { border-right: none; }
+  #scroller, #bufScroller {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  #bars {
+    display: flex;
+    height: 100%;
+    /* --zoom = horizontal scale; 1 fits the viewport */
+    width: calc(var(--zoom, 1) * 100%);
+    /* --n = number of bars; caps total gap width at ~25% so many bars still fit */
+    gap: min(2px, calc(25% / var(--n, 1)));
+  }
+  /* same column width as the array: m/n of its width */
+  #bufBars {
+    display: flex;
+    height: 100%;
+    width: calc(var(--zoom, 1) * 100% * var(--frac, 1));
+    gap: min(2px, calc(25% / var(--n, 1)));
+  }
+  .col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* margin-top leaves room for the value of the tallest bar */
+  .slot { flex: 1; position: relative; margin-top: 16px; }
+  .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--grey);
+  }
+  .bar.black { background: var(--black); }
+  .bar.red { background: var(--red); }
+  .val {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    text-align: center;
+    font-size: 11px;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--fg);
+  }
+  .label {
+    text-align: center;
+    font-size: 11px;
+    overflow: hidden;
+    white-space: nowrap;
+    color: #666;
+  }
+</style>
+</head>
+<body>
+<header>
+  <button id="prev">Previous</button>
+  <button id="next">Next</button>
+  <label>step: <input type="number" id="stride" min="1" value="1"></label>
+  <button id="backward">&lt;&lt; slower</button>
+  <button id="play">play &gt;</button>
+  <button id="pause">pause ||</button>
+  <button id="forward">faster &gt;&gt;</button>
+  <button id="zoomIn">zoom +</button>
+  <button id="zoomOut">zoom -</button>
+  <span id="delay"></span>
+  <span id="op">Step <input type="number" id="step" min="0"> / <span id="total"></span> — <span id="desc"></span></span>
+  <label>Load trace: <input type="file" id="file" accept=".json,application/json"></label>
+  <span id="error"></span>
+</header>
+<div id="chart">
+  <div class="row">
+    <div id="slotCol" class="col" hidden><div class="slot"><div class="bar"><span class="val"></span></div></div><div class="label">slot</div></div>
+    <div id="scroller"><div id="bars"></div></div>
+  </div>
+  <div id="bufRow" class="row" hidden>
+    <div id="bufSpacer" class="col" hidden><div class="label">buffer</div></div>
+    <div id="bufScroller"><div id="bufBars"></div></div>
+  </div>
+</div>
+<script>
+const DEFAULT_DATA = {
+"elements": [27, 76, 31, 44, 55, 64, 91, 3, 76, 30],
+"trace": [
+{"op": "cmp", "arg0": 1, "arg1": 0},
+{"op": "cmp", "arg0": 2, "arg1": 1},
+{"op": "swp", "arg0": 2, "arg1": 1},
+{"op": "cmp", "arg0": 1, "arg1": 0},
+{"op": "cmp", "arg0": 3, "arg1": 2},
+{"op": "swp", "arg0": 3, "arg1": 2},
+{"op": "cmp", "arg0": 2, "arg1": 1},
+{"op": "cmp", "arg0": 4, "arg1": 3},
+{"op": "swp", "arg0": 4, "arg1": 3},
+{"op": "cmp", "arg0": 3, "arg1": 2},
+{"op": "cmp", "arg0": 5, "arg1": 4},
+{"op": "swp", "arg0": 5, "arg1": 4},
+{"op": "cmp", "arg0": 4, "arg1": 3},
+{"op": "cmp", "arg0": 6, "arg1": 5},
+{"op": "cmp", "arg0": 7, "arg1": 6},
+{"op": "swp", "arg0": 7, "arg1": 6},
+{"op": "cmp", "arg0": 6, "arg1": 5},
+{"op": "swp", "arg0": 6, "arg1": 5},
+{"op": "cmp", "arg0": 5, "arg1": 4},
+{"op": "swp", "arg0": 5, "arg1": 4},
+{"op": "cmp", "arg0": 4, "arg1": 3},
+{"op": "swp", "arg0": 4, "arg1": 3},
+{"op": "cmp", "arg0": 3, "arg1": 2},
+{"op": "swp", "arg0": 3, "arg1": 2},
+{"op": "cmp", "arg0": 2, "arg1": 1},
+{"op": "swp", "arg0": 2, "arg1": 1},
+{"op": "cmp", "arg0": 1, "arg1": 0},
+{"op": "swp", "arg0": 1, "arg1": 0},
+{"op": "cmp", "arg0": 8, "arg1": 7},
+{"op": "swp", "arg0": 8, "arg1": 7},
+{"op": "cmp", "arg0": 7, "arg1": 6},
+{"op": "cmp", "arg0": 9, "arg1": 8},
+{"op": "swp", "arg0": 9, "arg1": 8},
+{"op": "cmp", "arg0": 8, "arg1": 7},
+{"op": "swp", "arg0": 8, "arg1": 7},
+{"op": "cmp", "arg0": 7, "arg1": 6},
+{"op": "swp", "arg0": 7, "arg1": 6},
+{"op": "cmp", "arg0": 6, "arg1": 5},
+{"op": "swp", "arg0": 6, "arg1": 5},
+{"op": "cmp", "arg0": 5, "arg1": 4},
+{"op": "swp", "arg0": 5, "arg1": 4},
+{"op": "cmp", "arg0": 4, "arg1": 3},
+{"op": "swp", "arg0": 4, "arg1": 3},
+{"op": "cmp", "arg0": 3, "arg1": 2},
+{"op": "swp", "arg0": 3, "arg1": 2},
+{"op": "cmp", "arg0": 2, "arg1": 1}
+]
+};
+
+const prevBtn = document.getElementById('prev');
+const nextBtn = document.getElementById('next');
+const strideInput = document.getElementById('stride');
+const stepInput = document.getElementById('step');
+const playBtn = document.getElementById('play');
+const pauseBtn = document.getElementById('pause');
+const delayEl = document.getElementById('delay');
+const totalEl = document.getElementById('total');
+const descEl = document.getElementById('desc');
+const errorEl = document.getElementById('error');
+const zoomInBtn = document.getElementById('zoomIn');
+const zoomOutBtn = document.getElementById('zoomOut');
+const slotCol = document.getElementById('slotCol');
+const slotBar = slotCol.querySelector('.bar');
+const scroller = document.getElementById('scroller');
+const bars = document.getElementById('bars');
+const bufRow = document.getElementById('bufRow');
+const bufSpacer = document.getElementById('bufSpacer');
+const bufScroller = document.getElementById('bufScroller');
+const bufBars = document.getElementById('bufBars');
+
+let data = DEFAULT_DATA;
+let step = 0; // 0 = initial state, k = after applying trace[k-1]
+let stride = 1; // number of operations Previous / Next move by
+let delay = 500; // ms between steps during automatic play
+let timer = null; // pending setTimeout while playing, null when paused
+let zoom = 1; // horizontal scale, 1 = all bars fit in the viewport
+const MAX_COL_WIDTH = 40; // px; zoom + is disabled once columns are this wide
+const SLOT = -1; // index of the slot outside the array, used by cmp and mov
+// Indices n..n+m-1 denote the buffer, of m = data.buffer slots (0 if absent).
+const bufferSize = d => d.buffer ?? 0;
+
+// Throws if the data is not a usable trace.
+function validate(d) {
+  if (!d || !Array.isArray(d.elements) || !Array.isArray(d.trace)) {
+    throw new Error('expected "elements" and "trace" arrays');
+  }
+  if (!d.elements.every(v => typeof v === 'number' && isFinite(v))) {
+    throw new Error('"elements" must contain only numbers');
+  }
+  const m = bufferSize(d);
+  if (!Number.isInteger(m) || m < 0) throw new Error('"buffer" must be a non-negative integer');
+  const n = d.elements.length;
+  const ok = i => Number.isInteger(i) && i >= 0 && i < n + m;
+  // cmp and mov may also use the slot (index -1), but not on both sides
+  const okSlot = (i, j) => (ok(i) || i === SLOT) && (ok(j) || j === SLOT) && !(i === SLOT && j === SLOT);
+  d.trace.forEach((t, k) => {
+    if (t.op !== 'cmp' && t.op !== 'swp' && t.op !== 'mov') throw new Error(`op ${k}: unknown op "${t.op}"`);
+    if (t.op === 'swp' ? !ok(t.arg0) || !ok(t.arg1) : !okSlot(t.arg0, t.arg1)) {
+      throw new Error(`op ${k}: index out of range`);
+    }
+  });
+}
+
+const usesSlot = d => d.trace.some(t => t.arg0 === SLOT || t.arg1 === SLOT);
+
+// Replays the first k operations from the initial state.
+// The slot and the buffer slots hold null until something is moved into them.
+// values and colors cover the array then the buffer (index i of the trace).
+function stateAt(k) {
+  const values = data.elements.concat(Array(bufferSize(data)).fill(null));
+  const colors = values.map(() => 'grey');
+  let slot = null;
+  let slotColor = 'grey';
+  const get = i => i === SLOT ? slot : values[i];
+  const set = (i, v) => { if (i === SLOT) slot = v; else values[i] = v; };
+  const paint = (i, c) => { if (i === SLOT) slotColor = c; else colors[i] = c; };
+  for (let s = 0; s < k; s++) {
+    const { op, arg0: a, arg1: b } = data.trace[s];
+    colors.fill('grey');
+    slotColor = 'grey';
+    if (op === 'cmp') {
+      paint(a, 'black');
+      paint(b, 'black');
+    } else if (op === 'swp') {
+      [values[a], values[b]] = [values[b], values[a]];
+      colors[a] = colors[b] = 'red';
+    } else {
+      set(a, get(b));
+      paint(a, 'red');
+    }
+  }
+  return { values, colors, slot, slotColor };
+}
+
+const nameOf = i => i === SLOT ? 'slot' : i >= data.elements.length ? `buf[${i - data.elements.length}]` : `[${i}]`;
+
+function describe(k) {
+  if (k === 0) return 'initial state';
+  const { op, arg0, arg1 } = data.trace[k - 1];
+  if (op === 'mov') return `move ${nameOf(arg1)} to ${nameOf(arg0)}`;
+  return `${op === 'cmp' ? 'compare' : 'swap'} ${nameOf(arg0)} and ${nameOf(arg1)}`;
+}
+
+function buildColumns(container, count, label) {
+  container.replaceChildren();
+  container.style.setProperty('--n', count);
+  for (let i = 0; i < count; i++) {
+    const col = document.createElement('div');
+    col.className = 'col';
+    col.innerHTML = `<div class="slot"><div class="bar"><span class="val"></span></div></div><div class="label">${label(i)}</div>`;
+    container.appendChild(col);
+  }
+}
+
+function buildChart() {
+  const n = data.elements.length;
+  const m = bufferSize(data);
+  buildColumns(bars, n, i => i);
+  buildColumns(bufBars, m, i => `b${i}`);
+  bufBars.style.setProperty('--frac', m / Math.max(n, 1));
+}
+
+// 3 significant digits (whole seconds from 100 s), e.g. 0.0078125 -> 0.00781.
+function formatSeconds(s) {
+  return s >= 100 ? String(Math.round(s)) : String(Number(s.toPrecision(3)));
+}
+
+function render() {
+  const { values, colors, slot, slotColor } = stateAt(step);
+  const max = Math.max(...values.map(v => v ?? 0), slot ?? 0, 0) || 1;
+  const n = data.elements.length;
+  const paintBar = (bar, i) => {
+    bar.style.height = `${Math.max(values[i] ?? 0, 0) / max * 100}%`;
+    bar.className = `bar ${colors[i]}`;
+    bar.title = values[i] === null ? `${nameOf(i)} (empty)` : `${nameOf(i)} = ${values[i]}`;
+    bar.firstChild.textContent = values[i] ?? '';
+  };
+  bars.querySelectorAll('.bar').forEach((bar, i) => paintBar(bar, i));
+  bufBars.querySelectorAll('.bar').forEach((bar, k) => paintBar(bar, n + k));
+  slotBar.style.height = `${Math.max(slot ?? 0, 0) / max * 100}%`;
+  slotBar.className = `bar ${slotColor}`;
+  slotBar.title = slot === null ? 'slot (empty)' : `slot = ${slot}`;
+  slotBar.firstChild.textContent = slot ?? '';
+  stepInput.value = step;
+  stepInput.max = data.trace.length;
+  totalEl.textContent = data.trace.length;
+  descEl.textContent = describe(step);
+  prevBtn.disabled = step === 0;
+  nextBtn.disabled = step === data.trace.length;
+  playBtn.disabled = timer !== null || step === data.trace.length;
+  pauseBtn.disabled = timer === null;
+  zoomOutBtn.disabled = zoom <= 1;
+  zoomInBtn.disabled = bars.clientWidth / Math.max(data.elements.length, 1) >= MAX_COL_WIDTH;
+  delayEl.textContent = `delay: ${formatSeconds(delay / 1000)} s`;
+}
+
+// Reserves the width of the longest possible description, so it stays constant across steps.
+function reserveDescWidth() {
+  const i = Math.max(data.elements.length - 1, 0);
+  const j = Math.max(bufferSize(data) - 1, 0);
+  let w = 0;
+  descEl.style.minWidth = '';
+  const texts = ['initial state', `compare [${i}] and [${i}]`, `swap [${i}] and [${i}]`,
+                 `compare slot and [${i}]`, `move [${i}] to [${i}]`];
+  if (bufferSize(data) > 0) texts.push(`compare [${i}] and buf[${j}]`, `move buf[${j}] to buf[${j}]`);
+  for (const text of texts) {
+    descEl.textContent = text;
+    w = Math.max(w, descEl.getBoundingClientRect().width);
+  }
+  descEl.style.minWidth = `${Math.ceil(w)}px`;
+}
+
+function load(d) {
+  validate(d);
+  pause();
+  data = d;
+  step = 0;
+  errorEl.textContent = '';
+  zoom = 1;
+  bars.style.setProperty('--zoom', zoom);
+  bufBars.style.setProperty('--zoom', zoom);
+  scroller.scrollLeft = 0;
+  bufScroller.scrollLeft = 0;
+  slotCol.hidden = !usesSlot(d);
+  bufSpacer.hidden = slotCol.hidden;
+  bufRow.hidden = bufferSize(d) === 0;
+  buildChart();
+  reserveDescWidth();
+  render();
+}
+
+// Jumps to step k, clamped to the valid range.
+function goTo(k) {
+  step = Math.min(Math.max(Math.round(k), 0), data.trace.length);
+  render();
+}
+
+// Advances one step; keeps playing unless that step is the last one.
+function tick() {
+  timer = null;
+  if (step + 1 < data.trace.length) schedule();
+  goTo(step + 1);
+}
+
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(tick, delay);
+}
+
+function play() {
+  if (timer !== null || step === data.trace.length) return;
+  schedule();
+  render();
+}
+
+function pause() {
+  clearTimeout(timer);
+  timer = null;
+  render();
+}
+
+// Changes the delay; a pending step is rescheduled with the new delay.
+function setDelay(ms) {
+  delay = ms;
+  if (timer !== null) schedule();
+  render();
+}
+
+// Changes the horizontal scale, keeping the bars at the center of the view in place.
+function setZoom(z) {
+  const center = (scroller.scrollLeft + scroller.clientWidth / 2) / scroller.scrollWidth;
+  zoom = Math.max(z, 1);
+  bars.style.setProperty('--zoom', zoom);
+  bufBars.style.setProperty('--zoom', zoom);
+  scroller.scrollLeft = center * scroller.scrollWidth - scroller.clientWidth / 2;
+  render();
+}
+
+playBtn.addEventListener('click', play);
+// The buffer row scrolls with the array row.
+scroller.addEventListener('scroll', () => { bufScroller.scrollLeft = scroller.scrollLeft; });
+bufScroller.addEventListener('scroll', () => { scroller.scrollLeft = bufScroller.scrollLeft; });
+zoomInBtn.addEventListener('click', () => setZoom(zoom * 2));
+zoomOutBtn.addEventListener('click', () => setZoom(zoom / 2));
+window.addEventListener('resize', render);
+pauseBtn.addEventListener('click', pause);
+document.getElementById('forward').addEventListener('click', () => setDelay(delay / 2));
+document.getElementById('backward').addEventListener('click', () => setDelay(delay * 2));
+prevBtn.addEventListener('click', () => goTo(step - stride));
+nextBtn.addEventListener('click', () => goTo(step + stride));
+// Accepts only positive integers; anything else restores the current stride.
+strideInput.addEventListener('change', () => {
+  const k = Number(strideInput.value);
+  if (strideInput.value !== '' && Number.isInteger(k) && k >= 1) stride = k;
+  strideInput.value = stride;
+});
+stepInput.addEventListener('change', () => {
+  const k = Number(stepInput.value);
+  if (stepInput.value === '' || !isFinite(k)) render(); else goTo(k);
+});
+document.addEventListener('keydown', e => {
+  if (e.target === stepInput || e.target === strideInput) return;
+  if (e.key === 'ArrowLeft') prevBtn.click();
+  if (e.key === 'ArrowRight') nextBtn.click();
+});
+
+document.getElementById('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      load(JSON.parse(reader.result));
+    } catch (err) {
+      errorEl.textContent = `Invalid trace: ${err.message}`;
+    }
+  };
+  reader.readAsText(f);
+});
+
+load(DEFAULT_DATA);
+</script>
+</body>
+</html>

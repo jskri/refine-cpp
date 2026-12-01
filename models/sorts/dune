@@ -1,0 +1,20 @@
+(coq.theory
+ (name Sorts)
+ (modules
+  Common
+  Insertion InsertionExamples InsertionProofs
+  Merge
+  MergeExamples
+  MergeProofs
+  Notations
+  Proofs
+  Selection
+  SelectionExamples
+  SelectionProofs
+  Seq
+  Shell
+  ShellExamples
+  ShellProofs
+  SortCorrect
+  TotalPreorder TotalPreorderNat)
+ (theories Stdlib))
