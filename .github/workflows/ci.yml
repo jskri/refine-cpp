@@ -19,6 +19,8 @@ permissions:
 # the hash of docker/: the `image` job builds and pushes it only when that tag is
 # missing (first run, or docker/ changed), and the other jobs pull it. Fork PRs
 # cannot push: there, ci/docker.sh builds the image locally if it cannot pull it.
+# The `proofs` and `cpp` jobs are matrices: each entry runs a group of steps on its
+# own runner, in parallel (steps that depend on each other share an entry).
 
 jobs:
   image:
@@ -76,13 +78,23 @@ jobs:
           cache-to: type=registry,ref=${{ steps.ref.outputs.cache }},mode=max
 
   proofs:
-    name: Format, proofs (Rocq, TLAPS), TLC
+    name: ${{ matrix.name }}
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format, Rocq proofs (models/sorts)
+            steps: format rocq
+          - name: TLAPS proofs (models/sllist/proofs.tla)
+            steps: tlapm
+          - name: TLC (models/sllist/ci.cfg)
+            steps: tlc
     env:
       IMAGE: ${{ needs.image.outputs.image }} # read by ci/docker.sh
     steps:
@@ -97,25 +109,36 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: clang-format (changed lines)
+      - name: ci/docker.sh ${{ matrix.steps }}
         env:
           FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: ci/docker.sh format
-      - name: Rocq proofs (models/sorts)
-        run: ci/docker.sh rocq
-      - name: TLAPS proofs (models/sllist/proofs.tla)
-        run: ci/docker.sh tlapm
-      - name: TLC (models/sllist/ci.cfg)
-        run: ci/docker.sh tlc
+        run: ci/docker.sh ${{ matrix.steps }}
 
   cpp:
-    name: Builds, tests, fuzz, sort_lab, benchmarks, package
+    name: ${{ matrix.name }}
     needs: image
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # fuzz needs the debug build; lab and bench need the release build, plot
+          # needs bench; package (conan create) builds its own copy.
+          - id: debug
+            name: Debug build (ASan + UBSan) and tests, fuzz
+            steps: debug fuzz
+            out: fuzz-crashes # out/fuzz/, left only by a failing fuzz run
+          - id: release
+            name: Release build and tests, sort_lab, benchmarks, plots
+            steps: release lab bench plot
+            out: benchmarks
+          - id: package
+            name: Conan package (test_package)
+            steps: package
     env:
       IMAGE: ${{ needs.image.outputs.image }} # read by ci/docker.sh
     steps:
@@ -128,44 +151,36 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Mounted into the container by ci/docker.sh.
+      # Mounted into the container by ci/docker.sh. One cache per matrix entry: the
+      # entries need different packages, and would race to save the same key.
       - name: Conan cache
         uses: actions/cache@v4
         with:
           path: ~/.conan2
-          key: conan-${{ hashFiles('conanfile.py', 'test_package/conanfile.py', '.github/conan/profiles/*', 'docker/Dockerfile') }}
-          restore-keys: conan-
+          key: conan-${{ matrix.id }}-${{ hashFiles('conanfile.py', 'test_package/conanfile.py', '.github/conan/profiles/*', 'docker/Dockerfile') }}
+          restore-keys: |
+            conan-${{ matrix.id }}-
+            conan-
       - name: uv cache
+        if: contains(matrix.steps, 'plot')
         uses: actions/cache@v4
         with:
           path: ~/.cache/refine-uv
           key: uv-${{ hashFiles('tools/sort_bench/uv.lock') }}
           restore-keys: uv-
 
-      - name: Debug build (ASan + UBSan, fuzzer) and tests
-        run: ci/docker.sh debug
-      - name: Fuzz sl::list (60 s)
-        run: ci/docker.sh fuzz
-      - name: Release build and tests
-        run: ci/docker.sh release
-      - name: sort_lab
-        run: ci/docker.sh lab
-      - name: Benchmarks (smoke run)
-        run: ci/docker.sh bench
-      - name: Plots
-        run: ci/docker.sh plot
-      - name: Conan package (test_package)
-        run: ci/docker.sh package
+      - name: ci/docker.sh ${{ matrix.steps }}
+        run: ci/docker.sh ${{ matrix.steps }}
 
-      - if: always()
+      - if: always() && matrix.out
         uses: actions/upload-artifact@v4
         with:
-          name: benchmarks
+          name: ${{ matrix.out }}
           path: out/
           if-no-files-found: ignore
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-logs
+          name: test-logs-${{ matrix.id }}
           path: build/*/Testing/Temporary/
           if-no-files-found: ignore
