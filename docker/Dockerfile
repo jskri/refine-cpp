@@ -122,6 +122,8 @@ RUN wget -q -O astral_install.sh https://astral.sh/uv/install.sh && \
 # The versions of the Rocq Platform 2025.08 switch used for development. Installed in
 # /opt/opam rather than the home directory (which a devcontainer may mount over), and
 # on the PATH so that rocq/dune work without `opam env`.
+# coq-core/coq-stdlib: compatibility packages providing coqc, coqdep, ... which dune's
+# `(using coq ...)` mode (models/sorts/dune-project) runs; rocq-core only has `rocq`.
 ARG OCAML_VERSION=4.14.2
 ARG ROCQ_VERSION=9.1.0
 ARG ROCQ_STDLIB_VERSION=9.0.0
@@ -133,7 +135,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   opam init --bare --disable-sandboxing --no-setup && \
   opam switch create rocq "ocaml-base-compiler.${OCAML_VERSION}" && \
   opam install --switch rocq "dune.${DUNE_VERSION}" \
-    "rocq-core.${ROCQ_VERSION}" "rocq-stdlib.${ROCQ_STDLIB_VERSION}" && \
+    "rocq-core.${ROCQ_VERSION}" "rocq-stdlib.${ROCQ_STDLIB_VERSION}" \
+    "coq-core.${ROCQ_VERSION}" "coq-stdlib.${ROCQ_STDLIB_VERSION}" && \
   opam clean --all-switches --download-cache --logs && \
   chown -R $USERNAME:$USERNAME /opt/opam && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
