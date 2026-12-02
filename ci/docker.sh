@@ -10,7 +10,8 @@
 # --offline: no network in the container (docker run --network none), Conan uses
 # only its cache (-nr) and uv too (UV_OFFLINE). The image must already exist then.
 #
-# Environment: IMAGE (default refine-ci), FUZZ_SECONDS, FORMAT_BASE, TLC_MODEL (see check.sh).
+# Environment: IMAGE (default refine-ci; a registry reference such as the
+# ghcr.io/.../ci:<hash> image of CI is pulled if missing), FUZZ_SECONDS, FORMAT_BASE, TLC_MODEL (see check.sh).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +28,14 @@ fi
 
 if ! docker image inspect "$image" > /dev/null 2>&1; then
   [[ ${#offline[@]} -eq 0 ]] || { echo "image $image not found (build it online first)"; exit 1; }
-  docker build -t "$image" "$root/docker"
+  # A registry reference (e.g. the GHCR image of CI) is pulled; if that fails (no
+  # access, tag not pushed yet), or for a local name, the image is built here.
+  if [[ $image == */* ]] && docker pull "$image"; then
+    :
+  else
+    [[ $image != */* ]] || echo "could not pull $image: building it"
+    docker build -t "$image" "$root/docker"
+  fi
 fi
 
 mkdir -p "$conan_cache" "$uv_cache"

@@ -15,28 +15,87 @@ permissions:
 
 # Every check is a step of ci/check.sh, run in the image of docker/Dockerfile by
 # ci/docker.sh: `ci/docker.sh all` runs the same checks locally (and offline with
-# --offline, once the caches are warm). Image layers are cached in the GitHub
-# Actions cache: only the first build (and Dockerfile changes) are slow.
+# --offline, once the caches are warm). The image is stored on GHCR, tagged with
+# the hash of docker/: the `image` job builds and pushes it only when that tag is
+# missing (first run, or docker/ changed), and the other jobs pull it. Fork PRs
+# cannot push: there, ci/docker.sh builds the image locally if it cannot pull it.
 
 jobs:
-  proofs:
-    name: Format, proofs (Rocq, TLAPS), TLC
+  image:
+    name: CI image (GHCR)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # False for PRs from forks, whose token cannot push packages.
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image reference
+        id: ref
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/ci:${{ hashFiles('docker/**') }}" >> "$GITHUB_OUTPUT"
+          echo "cache=ghcr.io/${GITHUB_REPOSITORY,,}/ci:buildcache" >> "$GITHUB_OUTPUT"
+
+      - if: env.SAME_REPO == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether the image exists
+        if: env.SAME_REPO == 'true'
+        id: check
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE exists: no build"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE not found: building it"
+          fi
+
+      - if: steps.check.outputs.exists == 'false'
+        uses: docker/setup-buildx-action@v3
+      - name: Build and push image (docker/Dockerfile)
+        if: steps.check.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          push: true
+          tags: ${{ steps.ref.outputs.image }}
+          cache-from: type=registry,ref=${{ steps.ref.outputs.cache }}
+          cache-to: type=registry,ref=${{ steps.ref.outputs.cache }},mode=max
+
+  proofs:
+    name: Format, proofs (Rocq, TLAPS), TLC
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.image.outputs.image }} # read by ci/docker.sh
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # format: diff against the base commit
 
-      - uses: docker/setup-buildx-action@v3
-      - name: Build image (docker/Dockerfile)
-        uses: docker/build-push-action@v6
+      - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v3
         with:
-          context: docker
-          load: true
-          tags: refine-ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: clang-format (changed lines)
         env:
@@ -51,20 +110,23 @@ jobs:
 
   cpp:
     name: Builds, tests, fuzz, sort_lab, benchmarks, package
+    needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.image.outputs.image }} # read by ci/docker.sh
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-      - name: Build image (docker/Dockerfile)
-        uses: docker/build-push-action@v6
+      - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v3
         with:
-          context: docker
-          load: true
-          tags: refine-ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Mounted into the container by ci/docker.sh.
       - name: Conan cache

@@ -227,6 +227,8 @@ ci/docker.sh release lab          # some steps (ci/check.sh without arguments li
 ci/docker.sh --offline all        # no network
 ```
 
+In CI, the image is stored on GHCR as `ghcr.io/<owner>/<repo>/ci:<hash of docker/>`: the `image` job builds and pushes it only when that tag does not exist yet (first run, or `docker/` changed), and the other jobs pull it. Locally, `IMAGE=ghcr.io/<owner>/<repo>/ci:<hash> ci/docker.sh ...` pulls it instead of building `refine-ci`.
+
 The steps: `format` (clang-format on the changed lines only), `rocq`, `tlapm`, `tlc` (`models/sllist/ci.cfg`, small bounds; `TLC_MODEL=mc` for the full model), `debug` (ASan + UBSan) and its tests, `fuzz`, `release` and its tests, `lab` (sort_lab), `bench` (a sort_bench smoke run), `plot` (into `out/`), `package` (`conan create` and `test_package/`).
 
 Offline runs use the Conan packages and the Python packages cached by a previous online run: `~/.conan2` and `~/.cache/refine-uv` are mounted into the container (`CONAN_CACHE`, `UV_CACHE` to change them). The image must have been built online too.
