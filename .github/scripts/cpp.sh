@@ -15,6 +15,8 @@ out=${OUT:-$src}
 conan install "$src" --build=missing -of "$out" -pr:a "$here/../conan/profiles/${lower}_clang" ${CONAN_ARGS:-}
 gen=$(dirname "$(find "$out" -path "*${type}/generators/conan_toolchain.cmake" -print -quit)")
 bdir=$(dirname "$gen")
-cmake -S "$src" -B "$bdir" -DCMAKE_TOOLCHAIN_FILE="$gen/conan_toolchain.cmake" -DCMAKE_BUILD_TYPE="$type" "$@"
+# --fresh: a cache from an earlier configure (e.g. with another compiler) would
+# otherwise override the compiler of the Conan toolchain.
+cmake --fresh -S "$src" -B "$bdir" -DCMAKE_TOOLCHAIN_FILE="$gen/conan_toolchain.cmake" -DCMAKE_BUILD_TYPE="$type" "$@"
 cmake --build "$bdir" -j "$(nproc)"
 echo "build dir: $bdir"

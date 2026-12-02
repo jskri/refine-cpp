@@ -51,7 +51,9 @@ RUN ARCH=$(dpkg --print-architecture) && \
   dpkg -i "git-delta_${GIT_DELTA_VERSION}_${ARCH}.deb" && \
   rm "git-delta_${GIT_DELTA_VERSION}_${ARCH}.deb"
 
-# Install tlapm (TLA+ proof manager).
+# Install tlapm (TLA+ proof manager). The 1.6.0-pre assets are rebuilt nightly under
+# the same tag, and some builds need a newer glibc than Trixie's (2.41): running
+# `tlapm --version` makes such a build fail here rather than in ci/check.sh tlapm.
 ARG TLAPM_VERSION=1.6.0-pre
 ARG TLAPM_ARCH=x86_64-linux-gnu
 RUN wget -q "https://github.com/tlaplus/tlapm/releases/download/${TLAPM_VERSION}/tlapm-${TLAPM_VERSION}-${TLAPM_ARCH}.tar.gz" && \
@@ -59,7 +61,8 @@ RUN wget -q "https://github.com/tlaplus/tlapm/releases/download/${TLAPM_VERSION}
     rm "tlapm-${TLAPM_VERSION}-${TLAPM_ARCH}.tar.gz" && \
     mv tlapm/bin/tlapm /usr/local/bin/ && \
     mv tlapm/lib/tlapm/ /usr/local/lib/ && \
-    rm -r tlapm
+    rm -r tlapm && \
+    tlapm --version
 
 # Install TLC (tla2tools.jar), for model checking models/sllist (ci/check.sh tlc).
 # A stable release: the v1.8.0 prerelease jar is replaced under the same tag.
