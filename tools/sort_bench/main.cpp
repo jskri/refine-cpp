@@ -11,6 +11,7 @@
 #include <random>
 #include <ranges>
 #include <regex>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -310,6 +311,20 @@ benchmark::Benchmark* configure(benchmark::Benchmark* b, sort_info const& info) 
 }
 
 #ifdef REFINE_HAS_GPU
+// Whether the GPU sort can run (an OpenCL platform and device exist). If not, bm_merge_gpu is
+// not registered (as the tests skip), rather than aborting the whole run on its first call.
+// (State::SkipWithMessage is not used: a skipped run in a family with Complexity() crashes.)
+bool gpu_available() {
+  try {
+    std::vector<int> probe{1, 0};
+    rf::gpu::merge_sort(probe);
+    return true;
+  } catch (std::runtime_error const& e) {
+    std::fprintf(stderr, "bm_merge_gpu not registered (OpenCL unavailable: %s)\n", e.what());
+    return false;
+  }
+}
+
 // Each call sets up OpenCL (device, context, program from the cache) and copies the data in and
 // out: the counters give the share of the kernels alone (sort_ms) in the total (total_ms).
 void bm_merge_gpu(benchmark::State& state) {
@@ -334,8 +349,9 @@ void register_all() {
   });
 #ifdef REFINE_HAS_GPU
   if constexpr (std::is_same_v<T, int>) {
-    configure(benchmark::RegisterBenchmark("bm_merge_gpu", bm_merge_gpu),
-              sort_info{"bm_merge_gpu", 1<<8, 1<<20, growth::nlogn, 0, true});
+    if (gpu_available())
+      configure(benchmark::RegisterBenchmark("bm_merge_gpu", bm_merge_gpu),
+        sort_info{"bm_merge_gpu", 1 << 8, 1 << 20, growth::nlogn, 0, true});
   }
 #endif
 }

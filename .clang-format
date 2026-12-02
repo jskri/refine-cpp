@@ -1,0 +1,29 @@
+# Close to the hand-written style. CI checks only the lines a change touches
+# (ci/check.sh format), so existing hand-aligned code is not reformatted.
+BasedOnStyle: LLVM
+Standard: Latest
+ColumnLimit: 110
+IndentWidth: 2
+ContinuationIndentWidth: 2
+AccessModifierOffset: -2
+AlignAfterOpenBracket: DontAlign
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortBlocksOnASingleLine: Always
+AllowShortLambdasOnASingleLine: All
+AlwaysBreakTemplateDeclarations: Yes
+SpaceAfterTemplateKeyword: false
+SpaceAfterLogicalNot: true
+PointerAlignment: Left
+QualifierAlignment: Leave
+BinPackArguments: true
+BinPackParameters: true
+BreakBeforeBinaryOperators: None
+IncludeBlocks: Preserve
+SortIncludes: Never
+FixNamespaceComments: true
+ReflowComments: false
+SpacesBeforeTrailingComments: 1
+IndentRequiresClause: true
+RequiresClausePosition: OwnLine

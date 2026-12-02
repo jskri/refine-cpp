@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate random behaviors of trace.tla with TLC, for conformance testing of
-the C++ implementation (cpp/tests/test_sllist_tlc_traces.cpp).
+the C++ implementation (tests/test_sllist_tlc_traces.cpp).
 
 Usage: gen_traces.py [--num N] [--depth D] [--seed S] [--workers W] [--tla2tools JAR] [OUT]
 
-OUT defaults to cpp/tests/data/tlc_traces.txt. Its format is line-based, one
+OUT defaults to tests/data/tlc_traces.txt. Its format is line-based, one
 step per line (see the header written in OUT).
 """
 
@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-DEFAULT_OUT = HERE.parent.parent / "cpp" / "tests" / "data" / "tlc_traces.txt"
+DEFAULT_OUT = HERE.parent.parent / "tests" / "data" / "tlc_traces.txt"
 NULL_ADDR = 0  # NullAddrMC in mc.tla
 
 HEADER = """\

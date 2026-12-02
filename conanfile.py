@@ -41,7 +41,10 @@ class Refine(ConanFile):
 
     def build(self):
         c = CMake(self)
-        c.configure()
+        # Only the library: tests/ and tools/ are not in exports_sources (and they are
+        # on by default when refine is the top-level project).
+        c.configure(variables={"BUILD_TESTING": "OFF", "REFINE_BUILD_BENCHMARKS": "OFF",
+                               "REFINE_BUILD_TOOLS": "OFF"})
         c.build()
 
     def package(self):

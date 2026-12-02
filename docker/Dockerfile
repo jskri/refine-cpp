@@ -61,6 +61,14 @@ RUN wget -q "https://github.com/tlaplus/tlapm/releases/download/${TLAPM_VERSION}
     mv tlapm/lib/tlapm/ /usr/local/lib/ && \
     rm -r tlapm
 
+# Install TLC (tla2tools.jar), for model checking models/sllist (ci/check.sh tlc).
+# A stable release: the v1.8.0 prerelease jar is replaced under the same tag.
+ARG TLA_VERSION=1.7.4
+ARG TLA_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+RUN mkdir -p /opt/tla && \
+    wget -q -O /opt/tla/tla2tools.jar "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar" && \
+    echo "${TLA_SHA256}  /opt/tla/tla2tools.jar" | sha256sum -c -
+
 
 ################################
 # Conan

@@ -13,15 +13,21 @@ concurrency:
 permissions:
   contents: read
 
+# Every check is a step of ci/check.sh, run in the image of docker/Dockerfile by
+# ci/docker.sh: `ci/docker.sh all` runs the same checks locally (and offline with
+# --offline, once the caches are warm). Image layers are cached in the GitHub
+# Actions cache: only the first build (and Dockerfile changes) are slow.
+
 jobs:
-  ci:
-    name: Proofs, tests, sort_lab, benchmarks
+  proofs:
+    name: Format, proofs (Rocq, TLAPS), TLC
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # format: diff against the base commit
 
-      # Every step runs in the image of docker/Dockerfile. Layers are cached in the
-      # GitHub Actions cache: only the first build (and Dockerfile changes) are slow.
       - uses: docker/setup-buildx-action@v3
       - name: Build image (docker/Dockerfile)
         uses: docker/build-push-action@v6
@@ -32,54 +38,69 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: clang-format (changed lines)
+        env:
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ci/docker.sh format
+      - name: Rocq proofs (models/sorts)
+        run: ci/docker.sh rocq
+      - name: TLAPS proofs (models/sllist/proofs.tla)
+        run: ci/docker.sh tlapm
+      - name: TLC (models/sllist/ci.cfg)
+        run: ci/docker.sh tlc
+
+  cpp:
+    name: Builds, tests, fuzz, sort_lab, benchmarks, package
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (docker/Dockerfile)
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          load: true
+          tags: refine-ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Mounted into the container by ci/docker.sh.
       - name: Conan cache
         uses: actions/cache@v4
         with:
           path: ~/.conan2
-          key: conan-${{ hashFiles('conanfile.py', '.github/conan/profiles/*', 'docker/Dockerfile') }}
+          key: conan-${{ hashFiles('conanfile.py', 'test_package/conanfile.py', '.github/conan/profiles/*', 'docker/Dockerfile') }}
           restore-keys: conan-
+      - name: uv cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/refine-uv
+          key: uv-${{ hashFiles('tools/sort_bench/uv.lock') }}
+          restore-keys: uv-
 
-      # $RUN runs a command in the image, as the runner's user (the owner of the
-      # checkout), with the Conan cache mounted from the host so that it is saved.
-      - name: Set up $RUN
-        run: |
-          mkdir -p ~/.conan2
-          echo "RUN=docker run --rm --cap-add=SYS_PTRACE --user $(id -u):$(id -g) -e HOME=/tmp -e CONAN_HOME=/conan -v $GITHUB_WORKSPACE:/workspace -v $HOME/.conan2:/conan -w /workspace refine-ci" >> "$GITHUB_ENV"
+      - name: Debug build (ASan + UBSan, fuzzer) and tests
+        run: ci/docker.sh debug
+      - name: Fuzz sl::list (60 s)
+        run: ci/docker.sh fuzz
+      - name: Release build and tests
+        run: ci/docker.sh release
+      - name: sort_lab
+        run: ci/docker.sh lab
+      - name: Benchmarks (smoke run)
+        run: ci/docker.sh bench
+      - name: Plots
+        run: ci/docker.sh plot
+      - name: Conan package (test_package)
+        run: ci/docker.sh package
 
-      - name: Rocq proofs (models/sorts)
-        run: $RUN bash -euc 'rocq --version && cd models/sorts && dune build --display=short'
-
-      - name: Build Debug (ASan + UBSan, fuzzer)
-        run: $RUN .github/scripts/cpp.sh Debug -DREFINE_FUZZ=ON
-      - name: Test Debug
-        run: >-
-          $RUN env LSAN_OPTIONS=suppressions=/workspace/.github/lsan.supp
-          ctest --test-dir build/Debug --output-on-failure -j "$(nproc)"
-
-      - name: Build Release
-        run: $RUN .github/scripts/cpp.sh Release
-      - name: Test Release
-        run: $RUN ctest --test-dir build/Release --output-on-failure -j "$(nproc)"
-
-      - name: Check sort_lab
-        run: $RUN python3 .github/scripts/check_sort_lab.py build/Release/tools/sort_lab/sort_lab data
-
-      # A smoke run (shared runners are noisy): sizes up to 65536, results as artifacts.
-      - name: Benchmarks
-        run: >-
-          $RUN build/Release/tools/sort_bench/sort_bench
-          '--benchmark_filter=/[0-9]{3,5}(/real_time)?$' --benchmark_min_time=0.05s
-          --benchmark_out=bm_ci.json --benchmark_out_format=json
-      - name: Plot
-        run: >-
-          $RUN bash -euc 'cd tools/sort_bench &&
-          uv run plot.py ../../bm_ci.json ../../bm_ci.html &&
-          uv run plot.py ../../bm_ci.json ../../bm_ci.svg'
-
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: benchmarks
-          path: bm_ci.*
+          path: out/
+          if-no-files-found: ignore
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

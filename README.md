@@ -217,6 +217,20 @@ ctest --test-dir build/Release --output-on-failure  # or build/Debug
 
 Besides unit tests (Catch2), `sl::list` is tested against its TLA+ specification in three ways: property tests (RapidCheck), oracle tests (an executable spec and `std::forward_list`), and replay of TLC traces. An `sl::list` fuzzer, built with sanitizers, is enabled with `-DREFINE_FUZZ=ON`. It uses libFuzzer if the compiler supports it, and a standalone random driver otherwise.
 
+## Continuous integration
+
+Every CI check is a step of `ci/check.sh`, run in the image of `docker/Dockerfile` (which has all the tools: Clang 18, Conan, CMake, Rocq, TLAPM, TLC, uv). `ci/docker.sh` builds the image if needed and runs the steps in it, exactly as `.github/workflows/ci.yml` does:
+
+```bash
+ci/docker.sh all                  # every step
+ci/docker.sh release lab          # some steps (ci/check.sh without arguments lists them)
+ci/docker.sh --offline all        # no network
+```
+
+The steps: `format` (clang-format on the changed lines only), `rocq`, `tlapm`, `tlc` (`models/sllist/ci.cfg`, small bounds; `TLC_MODEL=mc` for the full model), `debug` (ASan + UBSan) and its tests, `fuzz`, `release` and its tests, `lab` (sort_lab), `bench` (a sort_bench smoke run), `plot` (into `out/`), `package` (`conan create` and `test_package/`).
+
+Offline runs use the Conan packages and the Python packages cached by a previous online run: `~/.conan2` and `~/.cache/refine-uv` are mounted into the container (`CONAN_CACHE`, `UV_CACHE` to change them). The image must have been built online too.
+
 
 ## Sort benchmarks
 
@@ -344,6 +358,7 @@ Traces produced by `sort_lab --trace <file>` can be visualized with `visualizati
 - Tests and tools (through Conan 2): Catch2 3.7.1, RapidCheck, Google Benchmark 1.10.0.
 - Plots: Python ≥ 3.11 and uv (matplotlib, plotly are installed by uv).
 - Models: TLA+ tools (TLC) and TLAPM for `models/sllist`; Rocq and dune for `models/sorts`.
+- CI (`ci/`): Docker; everything else is in the image of `docker/Dockerfile`.
 
 
 ## License

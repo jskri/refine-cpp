@@ -11,3 +11,9 @@ tlapm --toolbox 0 0 --isaprove -I <tlapm>/lib/tlapm/stdlib/ proofs.tla
 ```
 java -XX:+UseParallelGC -jar <path>/tla2tools.jar -coverage 1 -workers 10 -config mc.cfg mc.tla
 ```
+
+CI checks `ci.cfg` instead (`ci.tla`: the same invariant and properties as `mc.cfg`, with smaller bounds, about a minute):
+
+```
+java -XX:+UseParallelGC -jar <path>/tla2tools.jar -workers auto -config ci.cfg ci.tla
+```

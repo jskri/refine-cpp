@@ -1,5 +1,6 @@
-# Build outputs
+# Build outputs (out/: ci/check.sh bench and plot)
 build/
+out/
 _build/
 Testing/
 __pycache__/
