@@ -17,8 +17,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=${IMAGE:-refine-ci}
 conan_cache=${CONAN_CACHE:-$HOME/.conan2}
-# uv_cache=${UV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/refine-uv}
-uv_cache=${UV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}
+uv_cache=${UV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/refine-uv}
 
 offline=()
 if [[ ${1:-} == --offline ]]; then
