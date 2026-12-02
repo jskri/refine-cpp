@@ -25,7 +25,7 @@ permissions:
 jobs:
   image:
     name: CI image (GHCR)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -80,7 +80,7 @@ jobs:
   proofs:
     name: ${{ matrix.name }}
     needs: image
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -117,7 +117,7 @@ jobs:
   cpp:
     name: ${{ matrix.name }}
     needs: image
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
